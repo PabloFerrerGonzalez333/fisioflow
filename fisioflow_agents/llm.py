@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Optional
 
 
@@ -11,6 +12,18 @@ class OptionalGeminiClient:
         self.model = model
         self.enabled = False
         self._client = None
+
+        # Load environment variables from .env file if it exists
+        env_path = Path(__file__).parent.parent / ".env"
+        if env_path.exists():
+            try:
+                for line in env_path.read_text(encoding="utf-8").splitlines():
+                    if "=" in line and not line.strip().startswith("#"):
+                        k, v = line.split("=", 1)
+                        os.environ[k.strip()] = v.strip()
+            except Exception:
+                pass
+
         api_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
         if not api_key:
             return

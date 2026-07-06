@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from pathlib import Path
+import re
+import sqlite3
 from typing import Any, Dict, Iterable, List
 
 from .models import PatientCase, RiskLevel
@@ -89,6 +90,117 @@ EXERCISE_LIBRARY = {
     ],
 }
 
+# --- CLINIC ENTERPRISE DATABASE SIMULATION (SQLite) ---
+
+def init_db(db_path: str = "data/clinic_records.db") -> None:
+    """Initialize SQLite database simulating internal EHR/Clinic schedule registry."""
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS practitioners (
+        id INTEGER PRIMARY KEY,
+        name TEXT,
+        specialty TEXT,
+        availability TEXT
+    )
+    """)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS bookings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        case_hash TEXT,
+        patient_age INTEGER,
+        service TEXT,
+        scheduled_at TEXT,
+        clinician_approved INTEGER DEFAULT 0,
+        notes TEXT
+    )
+    """)
+    cursor.execute("SELECT COUNT(*) FROM practitioners")
+    if cursor.fetchone()[0] == 0:
+        seed = [
+            (1, "Dr. Clara Ruiz", "Physiotherapy", "Mondays & Wednesdays 09:00 - 14:00"),
+            (2, "Dr. Javier Gómez", "Physiotherapy", "Tuesdays & Thursdays 15:00 - 20:00"),
+            (3, "Marta Soler", "Pelvic floor", "Fridays 10:00 - 15:00"),
+            (4, "Carlos Ortiz", "Podiatry", "Wednesdays 16:00 - 19:00"),
+            (5, "Sofia Vidal", "Nutrition", "Thursdays 09:00 - 13:00"),
+            (6, "Dr. Luis Mas", "Psychology", "Mondays 16:00 - 20:00"),
+            (7, "Elena Fuentes", "Osteopathy", "Fridays 15:00 - 18:00")
+        ]
+        cursor.executemany("INSERT INTO practitioners VALUES (?, ?, ?, ?)", seed)
+    conn.commit()
+    conn.close()
+
+
+def get_available_practitioners(service: str, db_path: str = "data/clinic_records.db") -> List[Dict[str, Any]]:
+    """Retrieve practitioners matching the triaged service specialty from the SQLite DB."""
+    init_db(db_path)
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    
+    # Simple direct matching, fallback to Physiotherapy if not found
+    cursor.execute("SELECT * FROM practitioners WHERE specialty = ?", (service,))
+    rows = cursor.fetchall()
+    
+    if not rows:
+        cursor.execute("SELECT * FROM practitioners WHERE specialty = 'Physiotherapy'")
+        rows = cursor.fetchall()
+        
+    practitioners = [dict(row) for row in rows]
+    conn.close()
+    return practitioners
+
+
+def save_triage_booking(
+    case_hash: str,
+    patient_age: int | None,
+    service: str,
+    scheduled_at: str,
+    notes: str,
+    db_path: str = "data/clinic_records.db"
+) -> int:
+    """Save an initial triage booking recommendation into SQLite."""
+    init_db(db_path)
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute(
+        "INSERT INTO bookings (case_hash, patient_age, service, scheduled_at, notes, clinician_approved) VALUES (?, ?, ?, ?, ?, 0)",
+        (case_hash, patient_age, service, scheduled_at, notes)
+    )
+    booking_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+    return booking_id
+
+
+def approve_booking(booking_id: int, clinician_notes: str, db_path: str = "data/clinic_records.db") -> None:
+    """Mark a booking as clinician-approved and append notes (Human-in-the-loop audit trail)."""
+    init_db(db_path)
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute(
+        "UPDATE bookings SET clinician_approved = 1, notes = notes || '\nClinician Approval: ' || ? WHERE id = ?",
+        (clinician_notes, booking_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_all_bookings(db_path: str = "data/clinic_records.db") -> List[Dict[str, Any]]:
+    """Fetch booking logs for auditing in the dashboard UI."""
+    init_db(db_path)
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM bookings ORDER BY id DESC")
+    rows = cursor.fetchall()
+    bookings = [dict(row) for row in rows]
+    conn.close()
+    return bookings
+
+
+# --- UTILITY CORE FUNCTIONS ---
 
 def _all_text(case: PatientCase) -> str:
     chunks: Iterable[str] = [
@@ -116,11 +228,7 @@ def make_case_hash(case: PatientCase) -> str:
 
 
 def _phrase_is_negated(text: str, phrase: str) -> bool:
-    """Simple conservative negation handling for demo intake text.
-
-    Prevents examples like "no fever or unexplained weight loss" from being flagged.
-    A production system should use validated clinical NLP and clinician-reviewed rules.
-    """
+    """Simple conservative negation handling for demo intake text."""
     idx = text.find(phrase.lower())
     if idx == -1:
         return False
@@ -160,8 +268,10 @@ def route_services(case: PatientCase) -> Dict[str, Any]:
     scores.sort(key=lambda item: item["score"], reverse=True)
     if not scores:
         scores = [{"service": "Physiotherapy", "score": 1}]
+    
+    primary_service = scores[0]["service"]
     return {
-        "primary_service": scores[0]["service"],
+        "primary_service": primary_service,
         "suggested_services": scores[:3],
         "routing_reason": "Keyword and goal matching from anonymised intake.",
     }

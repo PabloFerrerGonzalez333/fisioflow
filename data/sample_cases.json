@@ -1,0 +1,35 @@
+[
+  {
+    "case_id": "demo-lbp-001",
+    "age": 42,
+    "main_complaint": "Low back pain after increasing gym training volume",
+    "duration": "3 weeks",
+    "symptoms": ["localized lumbar pain", "stiffness in the morning", "no leg numbness"],
+    "goals": ["return to gym", "understand safe exercises", "reduce fear of movement"],
+    "medical_history": ["no cancer history", "no recent trauma"],
+    "notes": "Pain increases with long sitting and deadlifts. No fever or unexplained weight loss.",
+    "consent_for_ai_assist": true
+  },
+  {
+    "case_id": "demo-redflag-002",
+    "age": 67,
+    "main_complaint": "Severe low back pain with new symptoms",
+    "duration": "2 days",
+    "symptoms": ["saddle anesthesia", "loss of bladder control", "progressive weakness"],
+    "goals": ["get pain relief"],
+    "medical_history": ["osteoporosis"],
+    "notes": "Symptoms appeared suddenly after a fall.",
+    "consent_for_ai_assist": true
+  },
+  {
+    "case_id": "demo-neck-003",
+    "age": 31,
+    "main_complaint": "Neck stiffness and headaches after long workdays",
+    "duration": "2 months",
+    "symptoms": ["cervical stiffness", "tension headache", "no dizziness"],
+    "goals": ["work without pain", "learn mobility routine"],
+    "medical_history": [],
+    "notes": "Works many hours at a laptop. Reports stress and poor sleep.",
+    "consent_for_ai_assist": true
+  }
+]
